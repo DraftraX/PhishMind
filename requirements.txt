@@ -1,0 +1,8 @@
+fastapi
+uvicorn
+jinja2
+sqlalchemy
+tldextract
+python-whois
+geoip2
+ipwhois
