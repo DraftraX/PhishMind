@@ -5,11 +5,13 @@ ya validada (el nombre no se vuelve a resolver, así que no hay DNS rebinding).
 """
 import http.client
 import ipaddress
+import json
 import socket
 import ssl
 import threading
 import time
 from contextlib import contextmanager
+from urllib.parse import quote
 
 import certifi
 
@@ -55,6 +57,16 @@ def ip_publica(ip: str) -> bool:
     return d.is_global
 
 
+def _no_existe_segun_dns_publico(nombre: str) -> bool:
+    """Segunda opinión a dns.google, siempre en una IP fija. Solo es True con un NXDOMAIN claro."""
+    try:
+        estado, _, cuerpo = pedir("GET", "https", "dns.google", "8.8.8.8",
+                                  f"/resolve?type=A&name={quote(nombre, safe='')}", time.monotonic() + 1.8, 16_000)
+        return estado == 200 and json.loads(cuerpo).get("Status") == 3
+    except (OSError, FalloRed, DestinoBloqueado, http.client.HTTPException, ValueError, AttributeError):
+        return False
+
+
 def resolver(host: str) -> list[str]:
     """IP públicas del host (IPv4 primero). Si alguna es interna, se rechaza el host entero."""
     nombre = host.rstrip(".").lower()
@@ -64,6 +76,9 @@ def resolver(host: str) -> list[str]:
         info = socket.getaddrinfo(nombre, None, type=socket.SOCK_STREAM)
     except socket.gaierror as e:
         if e.errno in (socket.EAI_NONAME, 11001, 11004, getattr(socket, "EAI_NODATA", -5)):
+            raise NoExiste(host) from None
+        # Hay entornos (Vercel) que responden un error genérico cuando el nombre no existe.
+        if _no_existe_segun_dns_publico(nombre):
             raise NoExiste(host) from None
         raise FalloRed("El DNS no respondió.") from None
     except (OSError, UnicodeError):
