@@ -74,14 +74,13 @@ def resolver(host: str) -> list[str]:
         raise DestinoBloqueado(host)
     try:
         info = socket.getaddrinfo(nombre, None, type=socket.SOCK_STREAM)
-    except socket.gaierror as e:
-        if e.errno in (socket.EAI_NONAME, 11001, 11004, getattr(socket, "EAI_NODATA", -5)):
-            raise NoExiste(host) from None
-        # Hay entornos (Vercel) que responden un error genérico cuando el nombre no existe.
-        if _no_existe_segun_dns_publico(nombre):
-            raise NoExiste(host) from None
+    except UnicodeError:
         raise FalloRed("El DNS no respondió.") from None
-    except (OSError, UnicodeError):
+    except OSError as e:  # incluye socket.gaierror
+        ausente = (socket.EAI_NONAME, 11001, 11004, getattr(socket, "EAI_NODATA", -5))
+        # Hay entornos (Vercel) que dan un error genérico del sistema cuando el nombre no existe.
+        if (isinstance(e, socket.gaierror) and e.errno in ausente) or _no_existe_segun_dns_publico(nombre):
+            raise NoExiste(host) from None
         raise FalloRed("El DNS no respondió.") from None
     ips = list(dict.fromkeys(i[4][0] for i in info))
     if not ips:

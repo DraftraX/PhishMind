@@ -6,10 +6,10 @@ import pytest
 from app import red
 
 
-@pytest.fixture
-def dns_roto(monkeypatch):
+@pytest.fixture(params=[socket.gaierror, OSError])
+def dns_roto(monkeypatch, request):
     def falla(*_, **__):
-        raise socket.gaierror(16, "Device or resource busy")
+        raise request.param(16, "Device or resource busy")
     monkeypatch.setattr(red.socket, "getaddrinfo", falla)
 
 
