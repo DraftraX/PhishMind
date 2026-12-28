@@ -23,13 +23,13 @@ def nota(url: str, dias: int | None = 2000, tls: Senal = TLS_OK) -> dict:
     "https://www.bn.com.pe", "https://accounts.google.com/signin",
 ])
 def test_legitimos(url):
-    assert nota(url)["veredicto"] == "confiable"
+    assert nota(url)["veredicto"] == "sin_senales"
 
 
 @pytest.mark.parametrize("url", ["google.com", "https://www.viabcp.com", "github.com"])
 def test_famoso_no_es_sospechoso_si_falla_whois(url):
     r = nota(url, dias=None)
-    assert r["veredicto"] == "confiable" and r["nota"] >= 90
+    assert r["veredicto"] == "sin_senales" and r["nota"] >= 90
 
 
 @pytest.mark.parametrize("url", [
@@ -47,26 +47,26 @@ def test_famoso_no_es_sospechoso_si_falla_whois(url):
 ])
 def test_sospechosos(url):
     r = nota(url, dias=None, tls=SIN_TLS)
-    assert r["veredicto"] == "riesgo", r
+    assert r["veredicto"] == "sospechoso", r
 
 
 def test_dominio_muy_nuevo():
-    assert nota("https://tienda.example", dias=5)["veredicto"] != "confiable"
+    assert nota("https://tienda.example", dias=5)["veredicto"] != "sin_senales"
 
 
 def test_acortador_pide_cuidado():
-    assert nota("https://bit.ly/abc")["veredicto"] == "cuidado"
+    assert nota("https://bit.ly/abc")["veredicto"] == "precaucion"
 
 
 def test_sin_pruebas_no_es_confiable():
     r = nota("https://algo.example", dias=None, tls=SIN_TLS)
-    assert r["incompleto"] and r["veredicto"] == "cuidado"
+    assert r["incompleto"] and r["veredicto"] == "precaucion"
 
 
 def test_funcion_pura_y_acotada():
     senales = [Senal("x", "direccion", "t", "m", "h", OK, 500)]
     assert calcular(senales) == calcular(senales)
-    assert calcular(senales)["nota"] == 100
+    assert calcular(senales)["nota"] == 95  # nunca 100
     assert calcular([Senal("x", "direccion", "t", "m", "h", OK, -500)])["nota"] == 0
 
 
@@ -97,4 +97,4 @@ def test_fecha_de_registro():
 
 
 def test_http_sin_cifrar_no_es_confiable():
-    assert nota("http://google.com")["veredicto"] == "cuidado"
+    assert nota("http://google.com")["veredicto"] == "precaucion"

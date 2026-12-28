@@ -45,3 +45,9 @@ export async function analizar(url, alEvento) {
   }
   return (await pedir(url, false)).json();
 }
+
+export async function fuentes() {
+  const respuesta = await fetch("/api/fuentes", { signal: AbortSignal.timeout(15000) });
+  if (!respuesta.ok) throw new Error(String(respuesta.status));
+  return (await respuesta.json()).fuentes;
+}

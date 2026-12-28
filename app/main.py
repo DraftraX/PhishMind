@@ -8,7 +8,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import analisis, direccion, red, reputacion
+from . import amenazas, analisis, direccion, red, reputacion
 from .limite import Limite
 
 PUBLICO = Path(__file__).resolve().parents[1] / "public"
@@ -30,6 +30,7 @@ CABECERAS = {
 
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 limite = Limite()
+limite_fuentes = Limite(maximo=30)
 reputacion.precargar()
 
 
@@ -60,6 +61,18 @@ def _ip_cliente(peticion: Request) -> str:
     return peticion.client.host if peticion.client else "?"
 
 
+def _demasiadas(espera: int) -> JSONResponse:
+    return _error(429, f"Hiciste muchas consultas seguidas. Espera {espera} segundos.", **{"Retry-After": str(espera)})
+
+
+@app.get("/api/fuentes")
+def fuentes(peticion: Request):
+    """Qué bases se consultan y de cuándo son. De paso deja las listas listas para el primer análisis."""
+    if espera := limite_fuentes.permitir(_ip_cliente(peticion)):
+        return _demasiadas(espera)
+    return {"fuentes": amenazas.estado(time.monotonic() + 7)}
+
+
 @app.post("/api/analizar")
 async def analizar(peticion: Request):
     inicio = time.monotonic()
@@ -79,8 +92,7 @@ async def analizar(peticion: Request):
 
     espera = limite.permitir(_ip_cliente(peticion))
     if espera:
-        return _error(429, f"Hiciste muchas consultas seguidas. Espera {espera} segundos.",
-                      **{"Retry-After": str(espera)})
+        return _demasiadas(espera)
     try:
         d = direccion.leer(url)
         destino = await analisis.resolver(d)

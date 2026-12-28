@@ -2,8 +2,10 @@
 import { crear, icono, ESTADOS } from "./dom.js";
 
 const GRUPOS = [
+  ["amenazas", "Bases de amenazas"],
   ["direccion", "La dirección"],
   ["conexion", "Conexión y certificado"],
+  ["pagina", "Contenido de la página"],
   ["historial", "Antigüedad y reputación"],
   ["servidor", "Servidor"],
 ];
@@ -19,23 +21,31 @@ const PARTES = {
   consulta: ["Parámetros", "datos que viajan con el enlace."],
 };
 
+const GRAVES = [
+  "No abras el enlace ni descargues nada de él.",
+  "Si ya escribiste una clave, cámbiala desde el sitio oficial y activa la verificación en dos pasos.",
+  "Si diste datos bancarios, llama a tu banco al número que figura en tu tarjeta.",
+  "Borra el mensaje y avisa por otro canal a quien te lo envió.",
+];
 const ACCIONES = {
-  confiable: [
+  sin_senales: [
     "Revisa que el dominio resaltado sea exactamente el que esperabas.",
     "Si te piden claves o pagos, entra escribiendo tú la dirección o desde la aplicación oficial.",
-    "Desconfía si el enlace llegó con apuro, premios o amenazas, aunque la nota sea alta.",
+    "Desconfía si el enlace llegó con apuro, premios o amenazas: no tener señales conocidas no es una garantía.",
   ],
-  cuidado: [
+  precaucion: [
     "No escribas claves ni datos de tarjeta hasta confirmar quién está detrás.",
     "Busca el sitio oficial por tu cuenta en lugar de usar este enlace.",
     "Si te lo mandó alguien conocido, pregúntale por otro canal si fue esa persona.",
   ],
-  riesgo: [
-    "No abras el enlace ni descargues nada de él.",
-    "Si ya escribiste una clave, cámbiala desde el sitio oficial y activa la verificación en dos pasos.",
-    "Si diste datos bancarios, llama a tu banco al número que figura en tu tarjeta.",
-    "Borra el mensaje y avisa a quien te lo envió por otro canal.",
-  ],
+  sospechoso: GRAVES,
+  confirmado: GRAVES,
+};
+
+// Resultado de cada base: icono y texto.
+const FUENTE = {
+  coincide: "peligro", mismo_sitio: "peligro", mismo_dominio: "aviso", sin_coincidencia: "ok",
+  no_respondio: "sin_dato", no_aplica: "info",
 };
 
 const $ = (id) => document.getElementById(id);
@@ -46,9 +56,88 @@ function motivo(r) {
     .sort((a, b) => a.puntos - b.puntos);
   const ausente = "No encontramos ningún sitio con ese nombre. Puede estar mal escrito o ya no existir.";
   if (r.existe === false && !contra.some((s) => s.estado === "peligro")) return ausente;
-  if (contra.length) return contra[0].hallazgo;
+  if (contra.length && r.veredicto !== "sin_senales") return contra[0].hallazgo;
   if (r.incompleto) return "No pudimos comprobar lo suficiente como para darlo por bueno.";
-  return "No encontramos señales de engaño en lo que pudimos revisar.";
+  return "Ninguna de las bases que respondieron lo denuncia y no vimos señales de engaño. No es una garantía: puede ser demasiado reciente.";
+}
+
+const cuando = new Intl.DateTimeFormat("es-PE", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
+const fecha = (iso) => cuando.format(new Date(iso));
+
+function vigencia(f) {
+  if (f.clase !== "lista") return f.estado === "no_respondio" || f.estado === "no_aplica" ? "" : "Consultado en vivo";
+  if (f.publicada) return `Datos del ${fecha(f.publicada)}`;
+  return f.comprobada ? `Copia del ${fecha(f.comprobada)}` : "";
+}
+
+function enlace(f) {
+  const a = crear("a", "", f.nombre);
+  a.href = f.enlace;
+  a.rel = "noopener";
+  return a;
+}
+
+function fuente(f) {
+  const estado = FUENTE[f.estado];
+  const item = crear("li", `e-${estado}`);
+  item.append(icono(estado), enlace(f), crear("p", "hallado", f.detalle), crear("p", "fecha", vigencia(f)));
+  return item;
+}
+
+/** Completa las fechas del catálogo de la página con lo que dice el servidor. */
+export function fechar(fuentes) {
+  for (const f of fuentes) {
+    const item = document.querySelector(`#catalogo [data-fuente="${CSS.escape(f.id)}"]`);
+    if (!item) continue;
+    item.hidden = false;
+    if (f.disponible === false) item.querySelector(".fecha").textContent = "No responde ahora";
+    else if (f.clase === "lista") {
+      item.querySelector(".fecha").textContent = `${f.entradas.toLocaleString("es-PE")} entradas. ${vigencia(f)}`;
+    }
+  }
+}
+
+function formulario(f) {
+  const pide = [f.clave && "contraseña", f.tarjeta && "datos de tarjeta"].filter(Boolean).join(" y ");
+  const campos = f.campos === 1 ? "1 campo" : `${f.campos} campos`;
+  return [`${campos}${pide ? `, pide ${pide}` : ""}. Envía a ${f.destino}${f.externo ? ", otro sitio" : ""}.`, Boolean(pide && f.externo)];
+}
+
+function metadatos(m) {
+  const lista = $("metadatos");
+  lista.replaceChildren();
+  $("nota-metadatos").textContent = !m?.leida
+    ? m?.motivo || "No pudimos leer la página."
+    : m.motivo || "Lo que la página dice de sí misma. Cualquiera puede escribir aquí lo que quiera.";
+  if (!m) return;
+
+  const fila = (nombre, valores) => {
+    const textos = [valores].flat().filter((v) => (Array.isArray(v) ? v[0] : v));
+    if (!textos.length) return;
+    const caja = crear("div");
+    caja.append(crear("dt", "", nombre), ...textos.map((v) => {
+      const [texto, alerta] = Array.isArray(v) ? v : [v, false];
+      return crear("dd", alerta ? "alerta" : "", texto);
+    }));
+    lista.append(caja);
+  };
+
+  if (m.saltos?.length > 1) fila("Recorrido", m.saltos.map((s, i) => `${i + 1}. ${s.direccion} (${s.estado})`));
+  if (m.estado_http) fila("Respuesta", `${m.estado_http}${m.tipo ? `, ${m.tipo}` : ""}`);
+  if (!m.leida) return;
+  const declarados = [
+    ["Título", m.titulo], ["Nombre del sitio", m.sitio], ["Descripción", m.descripcion], ["Idioma", m.idioma],
+    ["Generador", m.generador], ["Icono", m.favicon], ["Dirección canónica", m.canonica],
+  ];
+  for (const [nombre, valor] of declarados) fila(nombre, valor);
+  fila("Marcas que nombra", m.marcas.join(", "));
+  fila("Formularios", m.formularios.length ? m.formularios.slice(0, 6).map((f) => [formulario(f)].flat()) : "Ninguno en el HTML.");
+  fila("Salto automático", m.refresco && `A ${m.refresco}`);
+  fila("Código escondido", m.ofuscacion.join(", "));
+  fila("Marcos invisibles", m.marcos_ocultos ? String(m.marcos_ocultos) : "");
+  fila("Carga cosas de", m.recursos_externos.join(", "));
+  const faltan = declarados.filter(([, valor]) => !valor).map(([nombre]) => nombre.toLowerCase());
+  if (faltan.length) fila("No declara", faltan.join(", "));
 }
 
 function anatomia(r) {
@@ -96,7 +185,10 @@ function listaDe(senales) {
 
 export function pintar(r) {
   const seccion = $("resultado");
-  seccion.querySelector(".resumen").className = `resumen ${r.veredicto}`;
+  $("resumen").className = `resumen n-${r.veredicto}`;
+  $("tipos").replaceChildren(...r.tipos.map((t) => crear("li", "", t)));
+  $("fuentes").replaceChildren(...r.fuentes.map(fuente));
+  metadatos(r.metadatos);
   $("nota").textContent = r.nota;
   $("titulo-veredicto").textContent = r.veredicto_texto;
   $("motivo").textContent = motivo(r);
@@ -109,11 +201,13 @@ export function pintar(r) {
   $("cuenta").textContent = `Partimos de ${r.base} puntos y aplicamos lo de abajo.${tope}${sinDato} Tardó ${r.segundos} s.`;
 
   $("grupos").replaceChildren(
-    ...GRUPOS.map(([id, nombre]) => {
+    ...GRUPOS.filter(([id]) => r.senales.some((s) => s.grupo === id)).map(([id, nombre]) => {
       const caja = crear("div", "grupo");
       const orden = r.senales.filter((s) => s.grupo === id).sort((a, b) => a.puntos - b.puntos);
       const sinNovedad = (s) => s.estado === "ok" && s.puntos === 0;
-      caja.append(crear("h4", "", nombre), listaDe(orden.filter((s) => !sinNovedad(s))));
+      const conNovedad = orden.filter((s) => !sinNovedad(s));
+      caja.append(crear("h4", "", nombre));
+      if (conNovedad.length) caja.append(listaDe(conNovedad));
       const limpias = orden.filter(sinNovedad);
       if (limpias.length) {
         const plegado = crear("details", "limpias");

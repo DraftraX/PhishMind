@@ -12,8 +12,20 @@ import tldextract
 LARGO_MAXIMO = 2048
 PUERTOS = {None, 80, 443}
 
+# Alojamientos donde cada subdominio es de una persona distinta y que la Public Suffix List no
+# incluye. Así, una página mala en uno de ellos no mancha (ni un sitio famoso avala) a las demás.
+ALOJAMIENTOS = (
+    "weebly.com", "weeblysite.com", "wordpress.com", "tumblr.com", "000webhostapp.com", "godaddysites.com",
+    "surge.sh", "gitbook.io", "web.core.windows.net", "webcindario.com", "edgeone.app", "edgeone.dev",
+    "strikingly.com", "mystrikingly.com", "jimdosite.com", "jimdofree.com", "ucoz.com", "webnode.page",
+    "zapier.app", "contaboserver.net", "hostingersite.com", "ipfs.io", "substack.com", "temporary.site",
+    "wcomhost.com", "sharepoint.com", "bc.googleusercontent.com", "eu.cc", "canva.site",
+)
+
 # Lista de sufijos incluida en el paquete: sin descargas ni caché en disco.
-_extraer = tldextract.TLDExtract(suffix_list_urls=(), cache_dir=None, include_psl_private_domains=True)
+_extraer = tldextract.TLDExtract(suffix_list_urls=(), cache_dir=None, include_psl_private_domains=True,
+                                 extra_suffixes=ALOJAMIENTOS)
+_extraer_publico = tldextract.TLDExtract(suffix_list_urls=(), cache_dir=None)
 
 
 class DireccionInvalida(ValueError):
@@ -67,7 +79,7 @@ class Direccion:
 
 def registro_publico(host: str) -> str:
     """Dominio que figura en el registro (ignora sufijos privados como github.io)."""
-    ext = _extraer(host, include_psl_private_domains=False)
+    ext = _extraer_publico(host)
     if ext.domain and ext.suffix:
         return f"{ext.domain}.{ext.suffix}"
     return ".".join(host.split(".")[-2:])
@@ -164,6 +176,8 @@ def leer(texto: str) -> Direccion:
     ext = _extraer(ascii_)
     if ext.domain and ext.suffix:
         sub, etiqueta, sufijo = ext.subdomain, ext.domain, ext.suffix
+    elif ext.suffix == ascii_ and ascii_.count(".") > 1:  # comodines como *.my.canva.site
+        sub, (etiqueta, sufijo) = "", ascii_.split(".", 1)
     else:  # sufijo desconocido o reservado (.invalid, .example)
         trozos = ascii_.split(".")
         sub, etiqueta, sufijo = ".".join(trozos[:-2]), trozos[-2], trozos[-1]

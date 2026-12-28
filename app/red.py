@@ -8,15 +8,17 @@ import ipaddress
 import json
 import socket
 import ssl
+import struct
 import threading
 import time
+import zlib
 from contextlib import contextmanager
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 
 import certifi
 
-AGENTE = "PhishMind/2.0 (proyecto academico)"
-PUERTOS_PERMITIDOS = {80, 443, 43}  # 43 solo para WHOIS, nunca elegido por quien consulta
+AGENTE = "PhishMind/3.0 (+https://phishmind.archity.pe)"
+PUERTOS_PERMITIDOS = {80, 443, 43, 853}  # 43 (WHOIS) y 853 (DNS cifrado) nunca los elige quien consulta
 
 _REDES_BLOQUEADAS = tuple(ipaddress.ip_network(r) for r in (
     "0.0.0.0/8", "10.0.0.0/8", "100.64.0.0/10", "127.0.0.0/8", "169.254.0.0/16", "172.16.0.0/12",
@@ -127,23 +129,101 @@ def certificado(host: str, ip: str, limite: float) -> dict:
         return t.getpeercert()
 
 
-def pedir(metodo: str, esquema: str, host: str, ip: str, ruta: str, limite: float,
-          maximo: int = 0) -> tuple[int, dict[str, str], bytes]:
-    """Una sola petición HTTP, sin seguir redirecciones. Con maximo=0 no se lee el cuerpo."""
+def _leer(r: http.client.HTTPResponse, maximo: int, cortar: bool) -> bytes:
+    """Con cortar=True se queda con el principio; si no, pasarse del máximo es un fallo."""
+    if not cortar:
+        cuerpo = r.read(maximo + 1)
+        if len(cuerpo) > maximo:
+            raise FalloRed("Respuesta demasiado grande.")
+        return cuerpo
+    partes, total = [], 0
+    try:
+        while total < maximo and (trozo := r.read(min(16_384, maximo - total))):
+            partes.append(trozo)
+            total += len(trozo)
+    except (OSError, http.client.HTTPException):
+        if not partes:
+            raise
+    return b"".join(partes)
+
+
+def pedir(metodo: str, esquema: str, host: str, ip: str, ruta: str, limite: float, maximo: int = 0,
+          extra: dict[str, str] | None = None, solo_html: bool = False) -> tuple[int, dict[str, str], bytes]:
+    """Una sola petición HTTP, sin seguir redirecciones. Con maximo=0 no se lee el cuerpo.
+
+    Con solo_html=True se lee el principio del cuerpo únicamente si es HTML: nunca se bajan archivos.
+    """
+    lineas = "".join(f"{k}: {v}\r\n" for k, v in {"Accept": "*/*", **(extra or {})}.items())
     with conexion(ip, 443 if esquema == "https" else 80, limite) as s:
         canal = contexto_tls().wrap_socket(s, server_hostname=host) if esquema == "https" else s
         try:
             cabecera_host = f"[{host}]" if ":" in host else host
             canal.sendall((f"{metodo} {ruta} HTTP/1.1\r\nHost: {cabecera_host}\r\nUser-Agent: {AGENTE}\r\n"
-                           "Accept: */*\r\nConnection: close\r\n\r\n").encode("ascii"))
+                           f"{lineas}Connection: close\r\n\r\n").encode("ascii"))
             r = http.client.HTTPResponse(canal, method=metodo)
             r.begin()
-            cuerpo = r.read(maximo + 1) if maximo else b""
-            if len(cuerpo) > maximo:
-                raise FalloRed("Respuesta demasiado grande.")
+            if solo_html and "html" not in (r.getheader("content-type") or "").lower():
+                maximo = 0
+            cuerpo = _leer(r, maximo, solo_html) if maximo else b""
             return r.status, {k.lower(): v for k, v in r.getheaders()}, cuerpo
         finally:
             canal.close()
+
+
+def descomprimir(datos: bytes, maximo: int, cortar: bool = False) -> bytes:
+    """gzip o deflate con tamaño de salida acotado (contra bombas de descompresión)."""
+    d = zlib.decompressobj(wbits=47)
+    try:
+        salida = d.decompress(datos, maximo + 1)
+    except zlib.error:
+        raise FalloRed("Datos comprimidos dañados.") from None
+    if cortar:
+        return salida[:maximo]
+    if len(salida) > maximo or not d.eof:
+        raise FalloRed("Respuesta demasiado grande o cortada.")
+    return salida
+
+
+def descargar(url: str, limite: float, maximo: int, etag: str = "") -> tuple[bytes | None, dict[str, str]]:
+    """Descarga completa de una lista (URL fija del código). None si no cambió desde ese ETag."""
+    u = urlsplit(url)
+    extra = {"Accept-Encoding": "gzip"}
+    if etag:
+        extra["If-None-Match"] = etag
+    estado, cabeceras, cuerpo = pedir("GET", "https", u.hostname, resolver(u.hostname)[0],
+                                      u.path + (f"?{u.query}" if u.query else ""), limite, maximo, extra)
+    _restante(limite)  # si el reloj cortó la conexión, lo recibido no es fiable
+    if estado == 304 and etag:
+        return None, cabeceras
+    if estado != 200:
+        raise FalloRed(f"Respondió {estado}.")
+    largo = cabeceras.get("content-length", "")
+    if largo.isdigit() and int(largo) != len(cuerpo):
+        raise FalloRed("Descarga cortada.")
+    if cabeceras.get("content-encoding", "").lower() == "gzip":
+        cuerpo = descomprimir(cuerpo, maximo)
+    return cuerpo, cabeceras
+
+
+def dns_cifrado(nombre: str, servidor: str, ip: str, limite: float) -> dict:
+    """Consulta A por DNS sobre TLS (RFC 7858). Devuelve las banderas que distinguen un bloqueo."""
+    etiquetas = b"".join(bytes([len(e)]) + e.encode("ascii") for e in nombre.split("."))
+    mensaje = struct.pack(">6H", 0x504D, 0x0100, 1, 0, 0, 0) + etiquetas + b"\0" + struct.pack(">2H", 1, 1)
+    with conexion(ip, 853, limite) as s, contexto_tls().wrap_socket(s, server_hostname=servidor) as t:
+        t.sendall(struct.pack(">H", len(mensaje)) + mensaje)
+        datos = b""
+        while len(datos) < 2 or len(datos) < 2 + struct.unpack(">H", datos[:2])[0]:
+            trozo = t.recv(4096)
+            if not trozo:
+                raise FalloRed("El DNS cerró la conexión.")
+            datos += trozo
+    if len(datos) < 14:
+        raise FalloRed("Respuesta de DNS incompleta.")
+    ident, banderas, _, respuestas, autoridad, _ = struct.unpack(">6H", datos[2:14])
+    if ident != 0x504D or not banderas & 0x8000:
+        raise FalloRed("Respuesta de DNS inesperada.")
+    return {"codigo": banderas & 15, "recursivo": bool(banderas & 0x80),
+            "respuestas": respuestas, "autoridad": autoridad}
 
 
 def whois(servidor: str, consulta: str, limite: float, maximo: int = 64_000) -> str:

@@ -1,6 +1,7 @@
-import { analizar } from "./api.js";
+import { analizar, fuentes } from "./api.js";
 import { crear, icono, ESTADOS } from "./dom.js";
-import { pintar } from "./vista.js";
+import { encender } from "./cristal.js";
+import { fechar, pintar } from "./vista.js";
 
 const $ = (id) => document.getElementById(id);
 const campo = $("url");
@@ -10,7 +11,7 @@ const GRAVEDAD = ["info", "ok", "sin_dato", "aviso", "peligro"];
 
 function ocupar(ocupado) {
   boton.disabled = ocupado;
-  boton.textContent = ocupado ? "Analizando…" : "Analizar";
+  $("texto-boton").textContent = ocupado ? "Analizando…" : "Analizar URL";
   ejemplos.forEach((b) => { b.disabled = ocupado; });
 }
 
@@ -26,7 +27,7 @@ function alEvento(evento) {
     $("objetivo").textContent = evento.host_visible;
     $("pasos").replaceChildren(...evento.pasos.map(filaPaso));
     $("progreso").hidden = false;
-    $("progreso").scrollIntoView({ block: "nearest" });
+    $("progreso").scrollIntoView({ block: "start" });
   } else if (evento.tipo === "paso") {
     const li = $(`paso-${evento.id}`);
     if (!li) return;
@@ -84,6 +85,18 @@ ejemplos.forEach((b) => b.addEventListener("click", () => {
   campo.value = b.dataset.url;
   enviar(campo.value);
 }));
+for (const vidrio of document.querySelectorAll("button.vidrio")) {
+  vidrio.addEventListener("pointermove", (e) => {
+    const caja = vidrio.getBoundingClientRect();
+    vidrio.style.setProperty("--x", `${((e.clientX - caja.left) / caja.width) * 100}%`);
+    vidrio.style.setProperty("--y", `${((e.clientY - caja.top) / caja.height) * 100}%`);
+  }, { passive: true });
+}
+
+encender($("cristal"), $("portada"));
+// Pide la fecha de cada lista; de paso el servidor las deja cargadas para el primer análisis.
+fuentes().then(fechar).catch(() => {});
+
 $("otra").addEventListener("click", () => {
   $("resultado").hidden = true;
   campo.value = "";

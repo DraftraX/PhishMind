@@ -3,7 +3,7 @@ import unicodedata
 
 from . import marcas, reputacion
 from .direccion import Direccion
-from .senal import AVISO, INFO, OK, PELIGRO, Senal
+from .senal import AVISO, DOMINIO, INFO, OK, PELIGRO, Senal
 
 ACORTADORES = {
     "bit.ly", "tinyurl.com", "t.co", "goo.gl", "ow.ly", "is.gd", "buff.ly", "rebrand.ly", "cutt.ly",
@@ -13,12 +13,16 @@ TLD_RAROS = {
     "zip", "mov", "tk", "ml", "ga", "cf", "gq", "top", "xyz", "click", "link", "work", "rest", "buzz",
     "cam", "icu", "cyou", "sbs", "cfd", "monster", "quest", "country", "stream", "gdn",
 }
-ALOJAMIENTO_DE_TERCEROS = {"sites.google.com", "docs.google.com", "forms.gle", "drive.google.com"}
+ALOJAMIENTO_DE_TERCEROS = {
+    "sites.google.com", "docs.google.com", "forms.gle", "drive.google.com", "telegra.ph", "graph.org",
+    "forms.office.com", "storage.googleapis.com", "s3.amazonaws.com", "linktr.ee",
+}
 
 
 def _s(id_: str, titulo: str, miro: str, hallazgo: str, estado: str = OK, puntos: int = 0,
        tope: int | None = None) -> Senal:
-    return Senal(id_, "direccion", titulo, miro, hallazgo, estado, puntos, tope)
+    return Senal(id_, "direccion", titulo, miro, hallazgo, estado, puntos, tope,
+                 (DOMINIO,) if estado == PELIGRO else ())
 
 
 def _alfabetos(etiqueta: str) -> set[str]:

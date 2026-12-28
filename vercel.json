@@ -7,7 +7,7 @@
     "api/index.py": {
       "maxDuration": 15,
       "includeFiles": "app/**",
-      "excludeFiles": "{tests,public,.venv,.tmp}/**"
+      "excludeFiles": "{tests,public,docs,.venv,.tmp}/**"
     }
   },
   "rewrites": [
@@ -51,11 +51,11 @@
       ]
     },
     {
-      "source": "/fonts/(.*)",
+      "source": "/img/(.*)",
       "headers": [
         {
           "key": "Cache-Control",
-          "value": "public, max-age=31536000, immutable"
+          "value": "public, max-age=604800"
         }
       ]
     }

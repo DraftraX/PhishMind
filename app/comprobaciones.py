@@ -4,19 +4,21 @@ import re
 import socket
 import ssl
 import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
-from urllib.parse import quote, urljoin
+from urllib.parse import urljoin
 
 from . import direccion, red, reglas
 from .direccion import Direccion
 from .senal import AVISO, INFO, OK, PELIGRO, Senal, sin_dato
+from .visita import CAIDA, DEMASIADOS, INTERNA, INVALIDA, MAXIMO_SALTOS, Visita
 
 MIRO_DNS = "Si el dominio existe y a qué IP apunta."
 MIRO_TLS = "El certificado del puerto 443: validez, emisor y vencimiento."
-MIRO_SALTOS = "A dónde te lleva el enlace, revisando cada salto sin descargar la página."
+MIRO_SALTOS = "A dónde te lleva el enlace, revisando cada salto antes de darlo."
 MIRO_EDAD = "La fecha de registro en el registro público (RDAP o WHOIS)."
 MIRO_RED = "Quién opera la IP y en qué país está registrada la red."
-MAXIMO_SALTOS = 4
+_inversos = ThreadPoolExecutor(max_workers=8, thread_name_prefix="inverso")
 
 
 def dns(d: Direccion, ips: list[str] | None, existe: bool | None) -> Senal:
@@ -61,39 +63,25 @@ def tls(d: Direccion, ips: list[str], limite: float) -> list[Senal]:
              "pero no garantiza que el sitio sea honesto.", OK, 6)
 
 
-def redirecciones(d: Direccion, ips: list[str], limite: float) -> list[Senal]:
+def redirecciones(d: Direccion, v: Visita) -> list[Senal]:
     titulo = "Redirecciones"
 
     def s(texto: str, estado: str, puntos: int = 0, tope: int | None = None) -> list[Senal]:
         return [Senal("saltos", "conexion", titulo, MIRO_SALTOS, texto, estado, puntos, tope)]
 
-    actual, ip, cadena = d, ips[0], [d.host]
-    try:
-        for _ in range(MAXIMO_SALTOS + 1):
-            ruta = quote(actual.ruta or "/", safe="/%:@!$&'()*+,;=-._~")
-            if actual.consulta:
-                ruta += "?" + quote(actual.consulta, safe="/?%:@!$&'()*+,;=-._~")
-            estado, cabeceras, _ = red.pedir("HEAD", actual.esquema, actual.host, ip, ruta, limite)
-            destino = cabeceras.get("location")
-            if estado not in (301, 302, 303, 307, 308) or not destino:
-                break
-            if len(cadena) > MAXIMO_SALTOS:
-                return s(f"Encadena más de {MAXIMO_SALTOS} saltos: {' → '.join(cadena)}.", AVISO, -10)
-            actual = direccion.leer(urljoin(actual.url, destino.strip()))
-            ip = red.resolver(actual.host)[0]
-            if actual.host != cadena[-1]:
-                cadena.append(actual.host)
-    except red.DestinoBloqueado:
+    if v.fin == DEMASIADOS:
+        return s(f"Encadena más de {MAXIMO_SALTOS} saltos: {' → '.join(v.hosts())}.", AVISO, -10)
+    if v.fin == INTERNA:
         return s("Redirige a una red interna o privada. No seguimos ese salto.", PELIGRO, -30, 35)
-    except direccion.DireccionInvalida:
+    if v.fin == INVALIDA:
         return s("Redirige a una dirección que no es una web normal. No seguimos ese salto.", AVISO, -15)
-    except Exception:  # sin respuesta, respuesta rara o destino inexistente
+    if v.fin == CAIDA:
         return [sin_dato("saltos", "conexion", titulo, MIRO_SALTOS, "El sitio no respondió a la consulta.")]
 
-    if actual.registrable == d.registrable:
+    if v.final.registrable == d.registrable:
         return s("No te saca del dominio que escribiste.", OK)
-    camino = " → ".join(cadena)
-    graves = [x for x in reglas.analizar(actual) if x.estado == PELIGRO]
+    camino = " → ".join(v.hosts())
+    graves = [x for x in reglas.analizar(v.final) if x.estado == PELIGRO]
     if graves:
         return s(f"Termina en otro sitio con señales de riesgo: {camino}. {graves[0].hallazgo}", PELIGRO, -25, 35)
     return s(f"Te lleva a otro dominio: {camino}.", AVISO, -4)
@@ -207,7 +195,8 @@ def servidor(d: Direccion, ips: list[str], limite: float) -> list[Senal]:
         pass
     titulo, miro = "Nombre inverso", "El nombre que la IP declara tener (DNS inverso)."
     try:
-        nombre = socket.gethostbyaddr(ip)[0]
+        # gethostbyaddr no acepta límite de tiempo: se espera en otro hilo.
+        nombre = _inversos.submit(socket.gethostbyaddr, ip).result(timeout=1.5)[0]
         inverso = Senal("rdns", "servidor", titulo, miro, f"{ip} responde como {nombre}.", INFO)
     except OSError:
         inverso = sin_dato("rdns", "servidor", titulo, miro, "La IP no declara un nombre.")

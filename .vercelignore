@@ -1,4 +1,5 @@
 tests
+docs
 .venv
 .tmp
 pytest.ini

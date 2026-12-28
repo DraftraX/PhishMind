@@ -4,7 +4,7 @@ import unicodedata
 from dataclasses import dataclass
 
 from .direccion import Direccion
-from .senal import AVISO, OK, PELIGRO, Senal
+from .senal import AVISO, DOMINIO, MARCA, OK, PELIGRO, Senal
 
 
 @dataclass(frozen=True)
@@ -84,10 +84,23 @@ def _oficial(d: Direccion) -> bool:
     return any(d.registrable in m.oficiales for m in MARCAS)
 
 
+def nombradas(texto: str) -> list[Marca]:
+    """Marcas que un texto menciona como palabra completa (o con sus palabras separadas)."""
+    plano = "".join(c for c in unicodedata.normalize("NFKD", texto.lower()) if not unicodedata.combining(c))
+    palabras = re.findall(r"[a-z0-9]+", plano)
+    sueltas = set(palabras) | {"".join(p) for n in (2, 3, 4) for p in zip(*(palabras[i:] for i in range(n)))}
+    return [m for m in MARCAS if sueltas & set(m.claves)]
+
+
+def es_de(m: Marca, d: Direccion) -> bool:
+    """El sitio es de la marca, o al menos su dominio se llama exactamente igual en otra terminación."""
+    return d.registrable in m.oficiales or d.etiqueta in m.claves
+
+
 def _senal(hallazgo: str, estado: str, puntos: int, tope: int | None = None) -> Senal:
     return Senal("marca", "direccion", "Parecido con marcas conocidas",
                  "Si el nombre imita a una marca o la usa fuera de su dominio oficial.",
-                 hallazgo, estado, puntos, tope)
+                 hallazgo, estado, puntos, tope, (MARCA, DOMINIO) if estado == PELIGRO else ())
 
 
 def revisar(d: Direccion, famoso: bool) -> Senal:

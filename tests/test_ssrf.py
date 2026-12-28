@@ -6,7 +6,7 @@ import time
 import pytest
 from fastapi.testclient import TestClient
 
-from app import comprobaciones, direccion, main, red
+from app import comprobaciones, direccion, main, red, visita
 
 
 @pytest.mark.parametrize("ip", [
@@ -69,6 +69,11 @@ def test_se_conecta_a_la_ip_validada(monkeypatch):
     assert vistos == [("93.184.215.14", 443)]
 
 
+def seguir(url):
+    d = direccion.leer(url)
+    return comprobaciones.redirecciones(d, visita.abrir(d, ["93.184.215.14"], time.monotonic() + 2))
+
+
 @pytest.mark.parametrize("destino", [
     "http://127.0.0.1/admin", "http://169.254.169.254/latest/meta-data/", "http://[::1]/",
     "http://localhost/", "http://interno.example/", "//10.0.0.1/",
@@ -76,7 +81,7 @@ def test_se_conecta_a_la_ip_validada(monkeypatch):
 def test_redireccion_a_red_interna_no_se_sigue(monkeypatch, destino):
     pedidos = []
 
-    def pedir(metodo, esquema, host, ip, ruta, limite, maximo=0):
+    def pedir(metodo, esquema, host, ip, ruta, limite, maximo=0, **_):
         pedidos.append(ip)
         return 302, {"location": destino}, b""
 
@@ -87,16 +92,14 @@ def test_redireccion_a_red_interna_no_se_sigue(monkeypatch, destino):
 
     monkeypatch.setattr(red, "pedir", pedir)
     monkeypatch.setattr(red, "resolver", resolver)
-    [s] = comprobaciones.redirecciones(direccion.leer("https://afuera.example"), ["93.184.215.14"],
-                                       time.monotonic() + 2)
+    [s] = seguir("https://afuera.example")
     assert s.estado == "peligro" and pedidos == ["93.184.215.14"]
 
 
 @pytest.mark.parametrize("destino", ["http://afuera.example:22/", "file:///etc/passwd", "gopher://x.example/"])
 def test_redireccion_a_puerto_o_esquema_raro(monkeypatch, destino):
     monkeypatch.setattr(red, "pedir", lambda *a, **k: (301, {"location": destino}, b""))
-    [s] = comprobaciones.redirecciones(direccion.leer("https://afuera.example"), ["93.184.215.14"],
-                                       time.monotonic() + 2)
+    [s] = seguir("https://afuera.example")
     assert s.estado == "aviso"
 
 
@@ -147,7 +150,8 @@ def test_api_todo_falla_sin_tumbar(monkeypatch):
     assert r.status_code == 200 and "secreto" not in r.text
     datos = r.json()
     assert sum(s["estado"] == "sin_dato" for s in datos["senales"]) >= 4
-    assert datos["veredicto"] == "cuidado"
+    assert datos["veredicto"] == "precaucion"
+    assert {f["estado"] for f in datos["fuentes"]} == {"no_respondio"}
     lineas = cliente.post("/api/analizar", json={"url": "https://caido.example"},
                           headers={"accept": "application/x-ndjson"}).text.strip().split("\n")
     eventos = [json.loads(x) for x in lineas]
@@ -159,3 +163,16 @@ def test_cabeceras_iguales_en_vercel():
     cfg = json.loads((main.PUBLICO.parent / "vercel.json").read_text(encoding="utf-8"))
     assert {h["key"]: h["value"] for h in cfg["headers"][0]["headers"]} == main.CABECERAS
     assert "unsafe-inline" not in main.CABECERAS["Content-Security-Policy"]
+
+
+def test_api_fuentes_dice_cual_no_responde():
+    datos = cliente.get("/api/fuentes").json()["fuentes"]
+    assert [f["id"] for f in datos] == ["cert_pl", "phishing_database", "metamask", "quad9", "cloudflare"]
+    assert [f["disponible"] for f in datos] == [False, False, False, None, None]
+
+
+def test_paginas_y_404():
+    portada = cliente.get("/")
+    assert portada.status_code == 200 and "style=" not in portada.text and "<script>" not in portada.text
+    assert cliente.get("/no-existe").status_code == 404
+    assert cliente.get("/img/cristal.webp").status_code == 200
