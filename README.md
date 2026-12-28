@@ -1,53 +1,35 @@
-# PhishMind  
-Phishing Intelligence System – URL Threat Analysis
+# PhishMind
 
-PhishMind es un sistema de detección y análisis de phishing en tiempo real orientado a evaluar la confiabilidad de dominios y URLs mediante técnicas de análisis estático, resolución DNS, verificación de certificados SSL/TLS, geolocalización IP y reputación de dominios.
+Revisa un enlace antes de abrirlo: recibe una URL y devuelve una nota de confianza de 0 a 100, con cada señal explicada. Proyecto académico de ciberseguridad. No sustituye a un antivirus.
 
-El proyecto está diseñado con fines académicos y prácticos, enfocado en ciberseguridad, análisis de amenazas y prevención de fraudes digitales.
+## Qué revisa
 
----
+- La dirección: imitación de marcas (letras cambiadas, homógrafos y punycode, marca en el subdominio), IP en vez de dominio, `@`, terminación, largo, palabras gancho, acortadores y http sin cifrar.
+- La conexión: DNS, certificado TLS y redirecciones (solo cabeceras; no se descarga la página).
+- El historial: antigüedad del dominio (RDAP, con WHOIS de respaldo) y lista de los 100 000 dominios más visitados.
+- El servidor: red, operador y país de registro de la IP (Team Cymru) y DNS inverso.
 
-## Objetivos del proyecto
+Lo que no se puede comprobar aparece como «No se pudo comprobar» y no suma ni resta.
 
-- Analizar URLs para identificar posibles amenazas de phishing
-- Diferenciar dominios legítimos de dominios sospechosos
-- Obtener información técnica del dominio analizado
-- Calcular un puntaje de confianza basado en múltiples factores
-- Servir como base para investigación y mejora de modelos antifraude
+## Ejecutar en local
 
----
+```bash
+python -m venv .venv
+.venv/Scripts/pip install -r requirements-dev.txt   # en Linux o macOS: .venv/bin/pip
+.venv/Scripts/python -m uvicorn app.main:app --port 4322
+.venv/Scripts/python -m pytest
+```
 
-## Funcionalidades
+## API
 
-- Resolución de nombre de dominio (DNS)
-- Obtención de direcciones IP asociadas
-- Reverse DNS
-- Geolocalización por IP
-- Identificación de ASN y organización
-- Verificación de certificado SSL/TLS
-- Análisis de antigüedad del dominio
-- Evaluación de legitimidad mediante listas de dominios confiables
-- Cálculo de puntaje de confianza
-- Interfaz web interactiva para análisis de URLs
+`POST /api/analizar` con `{"url": "example.com"}`. Con `Accept: application/x-ndjson` envía el avance línea por línea.
 
----
+## Despliegue en Vercel
 
-## Ejemplo de salida del sistema
+`api/index.py` es la función Python y `public/` los archivos estáticos (ver `vercel.json`). No necesita variables de entorno ni base de datos.
 
-```json
-{
-  "domain": "aulavirtual.unsm.edu.pe",
-  "ips": ["104.21.x.x", "172.67.x.x"],
-  "reverse_dns": "cloudflare.com",
-  "country": "United States",
-  "asn": "AS13335",
-  "organization": "Cloudflare, Inc.",
-  "ssl": {
-    "valid": true,
-    "issuer": "Sectigo Limited",
-    "expires_in_days": 82
-  },
-  "domain_age_days": 3420,
-  "score": 55,
-  "status": "Sospechoso"
-}
+## Privacidad y seguridad
+
+- No se guardan ni se registran las direcciones consultadas. Para revisarlas, el nombre del sitio se consulta en DNS, RDAP/WHOIS y Team Cymru, y el servidor se conecta al sitio.
+- Protección SSRF: solo http y https en los puertos 80 y 443, se rechazan las IP internas, se conecta a la IP ya validada y cada redirección se valida de nuevo.
+- El límite de consultas por IP vive en memoria: es por instancia, no global.

@@ -1,8 +1,7 @@
-fastapi
-uvicorn
-jinja2
-sqlalchemy
-tldextract
-python-whois
-geoip2
-ipwhois
+fastapi==0.169.1
+starlette==1.11.2
+pydantic==2.14.4
+uvicorn==0.58.0
+tldextract==5.4.0
+idna==3.22
+certifi==2026.11.20

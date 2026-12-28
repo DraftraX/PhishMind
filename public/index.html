@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="es-PE">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>PhishMind: revisa un enlace antes de abrirlo</title>
+  <meta name="description" content="Pega una dirección web y mira su nota de confianza: nombre, certificado, antigüedad del dominio y servidor, explicados uno por uno. Proyecto académico.">
+  <meta name="theme-color" content="#0f1312">
+  <link rel="canonical" href="https://phishmind.archity.pe/">
+  <meta property="og:type" content="website">
+  <meta property="og:locale" content="es_PE">
+  <meta property="og:title" content="PhishMind: revisa un enlace antes de abrirlo">
+  <meta property="og:description" content="Nota de confianza de 0 a 100, con cada señal explicada.">
+  <meta property="og:url" content="https://phishmind.archity.pe/">
+  <meta property="og:image" content="https://phishmind.archity.pe/og.jpg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="preload" href="/fonts/sans-700.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/css/estilos.css">
+  <script type="module" src="/js/app.js"></script>
+</head>
+<body>
+  <a class="saltar" href="#principal">Saltar al contenido</a>
+  <header class="cabecera ancho">
+    <a class="marca" href="/"><img src="/favicon.svg" alt="" width="28" height="28">PhishMind</a>
+    <nav aria-label="Secciones"><a href="#calculo">Cómo se calcula</a></nav>
+  </header>
+
+  <main id="principal" class="ancho">
+    <section class="consulta" aria-labelledby="titulo">
+      <h1 id="titulo">¿Seguro que quieres abrir ese enlace?</h1>
+      <p class="entrada">Pégalo aquí antes. PhishMind revisa el nombre, el certificado, el registro del dominio y el servidor, y te explica cada cosa.</p>
+      <form id="formulario" novalidate>
+        <label for="url">Dirección que quieres revisar</label>
+        <div class="caja">
+          <input id="url" name="url" type="text" inputmode="url" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="2048" placeholder="ejemplo.com/pagina" aria-describedby="error privacidad">
+          <button id="boton" type="submit">Analizar</button>
+        </div>
+        <p id="error" class="error" role="alert"></p>
+      </form>
+      <div class="ejemplos">
+        <span id="rotulo-ejemplos">Prueba sin riesgo:</span>
+        <ul aria-labelledby="rotulo-ejemplos">
+          <li><button type="button" data-url="github.com">github.com</button></li>
+          <li><button type="button" data-url="example.com">example.com</button></li>
+          <li><button type="button" data-url="https://viabcp-seguro.example/verificar">imitación de un banco</button></li>
+          <li><button type="button" data-url="http://google.com@premio.invalid/bono">trampa con @</button></li>
+        </ul>
+      </div>
+      <p id="privacidad" class="privacidad">No guardamos las direcciones que consultas. Para revisarlas, el nombre del sitio se consulta en servicios públicos (DNS, registro del dominio y Team Cymru) y nuestro servidor se conecta a él sin descargar la página.</p>
+    </section>
+
+    <p id="aviso" class="solo-lector" aria-live="polite"></p>
+
+    <section id="progreso" class="panel" aria-labelledby="titulo-progreso" hidden>
+      <h2 id="titulo-progreso">Revisando</h2>
+      <p id="objetivo" class="objetivo"></p>
+      <ol id="pasos"></ol>
+    </section>
+
+    <section id="resultado" aria-labelledby="titulo-veredicto" hidden>
+      <div class="resumen">
+        <p class="nota"><span id="nota"></span><small>de 100</small></p>
+        <div class="dictamen">
+          <h2 id="titulo-veredicto" tabindex="-1"></h2>
+          <p id="motivo"></p>
+          <div class="medidor" aria-hidden="true"><i class="zona riesgo"></i><i class="zona cuidado"></i><i class="zona confiable"></i><b id="marcador"></b></div>
+          <div class="escala" aria-hidden="true"><span>Alto riesgo</span><span>Ten cuidado</span><span>Parece confiable</span></div>
+        </div>
+      </div>
+
+      <div class="bloque">
+        <h3>La dirección, por partes</h3>
+        <p id="anatomia" class="anatomia"></p>
+        <dl id="leyenda" class="leyenda"></dl>
+      </div>
+
+      <div class="bloque">
+        <h3>Qué hacer ahora</h3>
+        <ul id="acciones" class="acciones"></ul>
+      </div>
+
+      <div class="bloque">
+        <h3>Lo que revisamos</h3>
+        <p id="cuenta" class="tenue"></p>
+        <div id="grupos"></div>
+      </div>
+      <button id="otra" type="button" class="secundario">Revisar otra dirección</button>
+    </section>
+
+    <section id="calculo" class="calculo" aria-labelledby="titulo-calculo">
+      <h2 id="titulo-calculo">Cómo se calcula</h2>
+      <p>Cada análisis empieza en 70 puntos. Las señales a favor suman y las señales en contra restan. Algunas, como imitar a un banco o tener un certificado inválido, además ponen un techo: por mucho que sume lo demás, la nota no lo supera. Si algo no se pudo comprobar, no suma ni resta.</p>
+      <dl class="rangos">
+        <div class="confiable"><dt>75 a 100</dt><dd>Parece confiable</dd></div>
+        <div class="cuidado"><dt>45 a 74</dt><dd>Ten cuidado</dd></div>
+        <div class="riesgo"><dt>0 a 44</dt><dd>Alto riesgo</dd></div>
+      </dl>
+      <h3>Límites</h3>
+      <ul>
+        <li>No sustituye a un antivirus ni al filtro de tu navegador.</li>
+        <li>No mira el contenido de la página: un sitio conocido puede alojar un engaño.</li>
+        <li>Un sitio nuevo y honesto puede sacar nota baja, y un engaño bien hecho puede sacar nota alta.</li>
+        <li>La lista de marcas y de dominios conocidos es limitada.</li>
+      </ul>
+    </section>
+  </main>
+
+  <footer class="pie ancho">
+    <p>Proyecto académico de ciberseguridad.</p>
+    <p>Hecho por <a href="https://draftrax.archity.pe" rel="noopener">Manuel Gómez</a></p>
+  </footer>
+  <noscript><p class="ancho">Necesitas activar JavaScript para usar el analizador.</p></noscript>
+</body>
+</html>

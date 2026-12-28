@@ -1,0 +1,10 @@
+__pycache__/
+*.pyc
+*.db
+*.sqlite*
+.venv/
+.tmp/
+.pytest_cache/
+.env*
+.vercel/
+app/data/suspicious_urls.csv
